@@ -1,0 +1,45 @@
+name: Refresh GTFS extracts
+
+on:
+  schedule:
+    # Weekly, Mondays 04:17 UTC. Entur asks for at most one download
+    # of the Norwegian national file per 24 hours; weekly is well
+    # inside that.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download national feeds
+        run: |
+          mkdir -p work
+          curl -sSL -o work/gtfs-nl.zip https://gtfs.ovapi.nl/gtfs-nl.zip
+          curl -sSL -o work/gtfs-norway.zip https://storage.googleapis.com/marduk-production/outbound/gtfs/rb_norway-aggregated-gtfs.zip
+
+      - name: Build city extracts
+        run: |
+          python3 src/filter_gtfs.py work/gtfs-nl.zip feeds/gtfs-amsterdam.zip --agency-name GVB --agency-id GVB
+          python3 src/filter_gtfs.py work/gtfs-norway.zip feeds/gtfs-oslo.zip --agency-name Ruter --agency-id "RUT:Authority:RUT"
+
+      - name: Commit refreshed extracts
+        run: |
+          git config user.name "transit-feeds refresh"
+          git config user.email "patho.mnemonic1@gmail.com"
+          git add feeds/
+          if git diff --cached --quiet; then
+            echo "extracts unchanged"
+          else
+            git commit -m "Refresh GTFS extracts"
+            git push
+          fi
